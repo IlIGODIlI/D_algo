@@ -10,7 +10,7 @@ Thank you for your interest in contributing! This guide will help you get starte
 2. **Clone** your fork:
    ```bash
    git clone https://github.com/YOUR_USERNAME/vela-causal.git
-   cd vela-causal
+   cd D_algo
    ```
 3. **Install** dependencies:
    ```bash
@@ -28,7 +28,7 @@ Thank you for your interest in contributing! This guide will help you get starte
 ### Running Tests
 
 ```bash
-python tests/test_engine.py
+pytest
 ```
 
 All 28+ assertions must pass before submitting.
@@ -89,4 +89,4 @@ This project follows a [Code of Conduct](CODE_OF_CONDUCT.md). By participating, 
 
 ## Questions?
 
-Open a [discussion](https://github.com/aryan/vela-causal/discussions) or file an [issue](https://github.com/aryan/vela-causal/issues).
+Open a [discussion](https://github.com/IlIGODIlI/D_algo/discussions) or file an [issue](https://github.com/IlIGODIlI/D_algo/issues).

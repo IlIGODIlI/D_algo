@@ -5,14 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "vela-causal"
 version = "2.0.0"
-description = "Bias-free causal reasoning engine with Ollama LLM normalization and directed graph inference."
+description = "Extracts causal claims from text into a graph and traces their effects."
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.9"
 authors = [
     {name = "Aryan"},
 ]
-keywords = ["causal-inference", "graph", "llm", "ollama", "reasoning-engine"]
+keywords = ["causal-extraction", "nlp", "graph", "explainability"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -35,13 +35,14 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=7.0",
+    "httpx>=0.27",
     "ruff>=0.4.0",
 ]
 
 [project.urls]
-Homepage = "https://github.com/aryan/vela-causal"
-Repository = "https://github.com/aryan/vela-causal"
-Issues = "https://github.com/aryan/vela-causal/issues"
+Homepage = "https://github.com/IlIGODIlI/D_algo"
+Repository = "https://github.com/IlIGODIlI/D_algo"
+Issues = "https://github.com/IlIGODIlI/D_algo/issues"
 
 [project.scripts]
 vela-repl = "vela_causal.repl:main"
@@ -58,3 +59,4 @@ select = ["E", "F", "W", "I"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src", "."]

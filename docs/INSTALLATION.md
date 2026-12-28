@@ -18,8 +18,8 @@ This guide covers all the ways to get Vela up and running.
 
 ```bash
 # Clone the repository
-git clone https://github.com/aryan/vela-causal.git
-cd vela-causal
+git clone https://github.com/IlIGODIlI/D_algo.git
+cd D_algo
 
 # Install Python dependencies
 pip install -r requirements.txt
@@ -50,7 +50,7 @@ vela-repl --model my_model --no-llm
 
 ## Setting Up Ollama (Optional)
 
-Ollama provides the LLM normalization layer that removes domain bias from training data and queries. The engine works without it, but normalization significantly improves quality.
+Ollama provides the LLM normalization layer. It is optional, and its effect on quality has not been measured.
 
 ### 1. Install Ollama
 
@@ -132,7 +132,7 @@ Open [http://localhost:8000/docs](http://localhost:8000/docs) for Swagger UI.
 ### Run Tests
 
 ```bash
-python tests/test_engine.py
+pytest
 ```
 
 ---

@@ -237,7 +237,7 @@ Query the causal model for predictions.
   "predictions": [
     {
       "token": "employment_levels_decrease",
-      "confidence": 0.69,
+      "confidence": 0.80,
       "polarity": -1,
       "direction": "decrease",
       "path": ["company_profit_decrease", "employment_levels_decrease"],

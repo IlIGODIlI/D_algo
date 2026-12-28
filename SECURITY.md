@@ -32,19 +32,10 @@ Vela communicates with a locally running Ollama instance via HTTP on `localhost:
 
 Model data is stored as plain JSON files in the `models/` directory. These files may contain sensitive training data. Ensure appropriate filesystem permissions in production environments.
 
-### API CORS
+### No authentication
 
-The default FastAPI configuration allows all origins (`allow_origins=["*"]`). **Tighten this in production** to only allow trusted domains:
+The API has no login. Bind it to localhost and don't expose it to a network. `VELA_CORS_ORIGINS` controls which browser origins may call it.
 
-```python
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["https://yourdomain.com"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-```
+### File training
 
-### File Training Endpoint
-
-The `POST /train/file` endpoint reads files from the server filesystem. In production, validate and restrict allowed file paths to prevent path traversal attacks.
+`POST /train/file` only reads files inside `VELA_DATA_DIR`. Paths that leave that folder are refused.

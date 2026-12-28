@@ -10,12 +10,11 @@ Directed causal graph engine.
     (this is the core of the de-biasing system)
 """
 
-import os
 import json
-from typing import List, Dict
+import os
+from typing import Dict, List
 
-from .tokenizer import get_polarity
-from .extractor import extract_from_texts
+from .extractor import extract_claims
 from .llm_normalizer import normalize_texts
 
 # ------------------------------------------------------------------
@@ -23,7 +22,6 @@ from .llm_normalizer import normalize_texts
 # ------------------------------------------------------------------
 
 MODELS_DIR = os.getenv("VELA_MODELS_DIR", "models")
-os.makedirs(MODELS_DIR, exist_ok=True)
 
 # Minimum strength threshold — edges below this are pruned on query
 MIN_STRENGTH = float(os.getenv("VELA_MIN_STRENGTH", "0.05"))
@@ -34,6 +32,8 @@ MIN_STRENGTH = float(os.getenv("VELA_MIN_STRENGTH", "0.05"))
 
 def _model_path(model_id: str) -> str:
     safe_id = "".join(c for c in model_id if c.isalnum() or c in "_-")
+    if not safe_id or safe_id != model_id:
+        raise ValueError("model_id may only contain letters, numbers, '_' and '-'")
     return os.path.join(MODELS_DIR, f"{safe_id}.json")
 
 
@@ -48,9 +48,12 @@ def _empty_model() -> dict:
 
 
 def save_model(state: dict):
+    os.makedirs(MODELS_DIR, exist_ok=True)
     path = _model_path(state["model_id"])
-    with open(path, "w", encoding="utf-8") as f:
+    temporary = f"{path}.tmp"
+    with open(temporary, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2)
+    os.replace(temporary, path)  # a crash mid-write can't corrupt the model
 
 
 def load_model(model_id: str) -> dict:
@@ -132,66 +135,60 @@ def train(
         print(f"[engine] 🤖 Sending {len(texts)} texts through Ollama ({llm_model}) for normalization …")
         normalized = normalize_texts(texts, model=llm_model)
     else:
-        print(f"[engine] ⏭️  Skipping LLM normalization (use_llm=False)")
+        print("[engine] ⏭️  Skipping LLM normalization (use_llm=False)")
         normalized = texts
 
     if not normalized:
         return {"error": "No processable text after normalization", "pairs_added": 0}
 
-    # --- Step 2: Extract causal pairs ---
-    pairs = extract_from_texts(normalized)
-
-    if not pairs:
-        return {
-            "model_id":        model_id,
-            "pairs_added":     0,
-            "total_edges":     sum(len(v) for v in state["edges"].values()),
-            "warning":         "No causal pairs could be extracted. Ensure sentences use explicit causal language: 'X causes Y', 'X leads to Y', etc.",
-        }
-
-    # --- Step 3: Update graph ---
-    edges     = state["edges"]
+    claims = [claim for text in normalized for claim in extract_claims(text)]
+    edges = state["edges"]
     word_freq = state["word_freq"]
-    added     = 0
 
-    for (cause, c_pol, effect, e_pol) in pairs:
-        # Word frequency
-        word_freq[cause]  = word_freq.get(cause, 0) + 1
-        word_freq[effect] = word_freq.get(effect, 0) + 1
-
-        # Directed edge: cause → effect only
-        if cause not in edges:
-            edges[cause] = {}
-
-        if effect not in edges[cause]:
-            edges[cause][effect] = {"strength": 0.0, "polarity": 0, "count": 0}
-
-        entry = edges[cause][effect]
-        entry["count"]    += 1
-        # Polarity: same-direction = reinforcing (+1), opposite = conflicting (-1)
-        edge_polarity      = c_pol * e_pol if (c_pol != 0 and e_pol != 0) else 1
-        entry["polarity"]  = edge_polarity
-        # Strength: normalized count (will be re-normalized on read)
-        entry["strength"] += 1.0
-        added += 1
+    for claim in claims:
+        entry = edges.setdefault(claim.cause, {}).setdefault(
+            claim.effect, {"count": 0, "denied": 0, "hedged": 0}
+        )
+        if claim.negated:
+            entry["denied"] = entry.get("denied", 0) + 1
+            continue
+        entry["count"] += 1
+        entry["hedged"] = entry.get("hedged", 0) + int(claim.hedged)
+        entry["polarity"] = claim.cause_polarity * claim.effect_polarity
+        for token in (claim.cause, claim.effect):
+            word_freq[token] = word_freq.get(token, 0) + 1
 
     state["doc_count"] += len(normalized)
-
-    # --- Step 4: Normalize strengths (probability-like, per cause node) ---
-    for cause, effects in edges.items():
-        total = sum(e["count"] for e in effects.values())
-        for effect in effects:
-            edges[cause][effect]["strength"] = edges[cause][effect]["count"] / max(total, 1)
-
+    _update_strengths(edges)
     save_model(state)
 
-    return {
-        "model_id":    model_id,
-        "pairs_added": added,
+    denied = sum(claim.negated for claim in claims)
+    summary = {
+        "model_id": model_id,
+        "pairs_added": len(claims) - denied,
+        "claims_denied": denied,
         "total_edges": sum(len(v) for v in edges.values()),
-        "doc_count":   state["doc_count"],
-        "vocab_size":  len(word_freq),
+        "doc_count": state["doc_count"],
+        "vocab_size": len(word_freq),
     }
+    if not claims:
+        summary["warning"] = "No causal claims found. Use explicit wording such as 'X increase causes Y decrease'."
+    return summary
+
+
+def _update_strengths(edges: dict):
+    """strength = the share of a cause's asserted claims that point to this effect,
+    scaled down when other texts deny the same link.
+
+    This measures how often something is *said*. It is not a probability that
+    the effect will happen.
+    """
+    for effects in edges.values():
+        total = sum(entry["count"] for entry in effects.values())
+        for entry in effects.values():
+            asserted, denied = entry["count"], entry.get("denied", 0)
+            agreement = asserted / (asserted + denied) if asserted + denied else 0.0
+            entry["strength"] = (asserted / total if total else 0.0) * agreement
 
 
 def train_from_file(
@@ -203,7 +200,7 @@ def train_from_file(
     """Load lines from a text file and train."""
     try:
         with open(path, "r", encoding="utf-8") as f:
-            lines = [l.strip() for l in f if l.strip()]
+            lines = [line.strip() for line in f if line.strip()]
         return train(model_id, lines, use_llm=use_llm, llm_model=llm_model)
     except Exception as e:
         return {"error": str(e)}
@@ -216,7 +213,8 @@ def train_from_file(
 def get_graph(model_id: str, min_strength: float = MIN_STRENGTH) -> Dict:
     """
     Return pruned adjacency dict: cause → [(effect, strength, polarity), ...]
-    Sorted by strength descending. Weak edges filtered out.
+    Sorted by strength descending. Weak edges, and links that are denied at least
+    as often as they are asserted, are left out.
     """
     state = load_model(model_id)
     graph = {}
@@ -224,7 +222,7 @@ def get_graph(model_id: str, min_strength: float = MIN_STRENGTH) -> Dict:
         neighbors = [
             (effect, data["strength"], data["polarity"])
             for effect, data in effects.items()
-            if data["strength"] >= min_strength
+            if data["strength"] >= min_strength and data.get("count", 0) > data.get("denied", 0)
         ]
         if neighbors:
             graph[cause] = sorted(neighbors, key=lambda x: -x[1])

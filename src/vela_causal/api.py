@@ -10,17 +10,21 @@ from seed training data in the old engine).
 """
 
 try:
+    import uvicorn
     from fastapi import FastAPI, HTTPException
     from fastapi.middleware.cors import CORSMiddleware
+    from fastapi.responses import JSONResponse
     from pydantic import BaseModel
-    import uvicorn
     HAS_FASTAPI = True
 except ImportError:
     HAS_FASTAPI = False
     class BaseModel:  # Fallback dummy to prevent syntax errors
         pass
 
+import os
+from pathlib import Path
 from typing import List, Optional
+
 from . import engine
 from . import inference as inf
 from .llm_normalizer import check_ollama_health
@@ -32,13 +36,13 @@ from .llm_normalizer import check_ollama_health
 if HAS_FASTAPI:
     app = FastAPI(
         title="Vela Causal Reasoning API",
-        description="Production causal inference engine with Ollama LLM normalization",
+        description="Extracts causal claims from text and traces their effects",
         version="2.0.0",
     )
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],  # tighten in production
+        allow_origins=os.getenv("VELA_CORS_ORIGINS", "http://localhost:3000").split(","),
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -71,6 +75,10 @@ if HAS_FASTAPI:
 
     class DeleteRequest(BaseModel):
         model_id: str
+
+    @app.exception_handler(ValueError)
+    def invalid_value(_request, exc: ValueError):
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
 
     # ------------------------------------------------------------------
     # HEALTH
@@ -158,10 +166,14 @@ if HAS_FASTAPI:
 
     @app.post("/train/file")
     def train_from_file(path: str, model_id: str = "default", use_llm: bool = True, llm_model: str = "llama3"):
-        """Train from a file path on the server."""
+        """Train from a file inside VELA_DATA_DIR. Other server paths are refused."""
+        data_dir = Path(os.getenv("VELA_DATA_DIR", "data")).resolve()
+        target = (data_dir / path).resolve()
+        if not target.is_relative_to(data_dir):
+            raise HTTPException(status_code=400, detail="Path must be inside the data directory")
         result = engine.train_from_file(
             model_id  = model_id,
-            path      = path,
+            path      = str(target),
             use_llm   = use_llm,
             llm_model = llm_model,
         )
@@ -210,6 +222,7 @@ if HAS_FASTAPI:
                 "direction":  "increase" if r["polarity"] > 0 else "decrease" if r["polarity"] < 0 else "neutral",
                 "path":       r["path"],
                 "hops":       r["depth"],
+                "contradicted": r["contradicted"],
             }
             for r in result["predictions"]
             if not r["is_input"]   # don't return the input tokens as predictions

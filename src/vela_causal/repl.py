@@ -11,7 +11,6 @@ Usage:
     python repl.py --llm-model mistral
 """
 
-import sys
 from . import engine
 from . import inference as inf
 from .llm_normalizer import check_ollama_health
@@ -60,7 +59,7 @@ def print_predictions(results: list, query: str):
         arrow   = "↑" if r["polarity"] > 0 else "↓" if r["polarity"] < 0 else "→"
         label   = r["token"].replace("_", " ")
         path_str = " → ".join(r["path"])
-        print(f"  {i}. {arrow} {label:<35} confidence: {r['confidence']:.3f}  hops: {r['depth']}")
+        print(f"  {i}. {arrow} {label:<35} score: {r['confidence']:.3f}  hops: {r['depth']}")
         print(f"     path: {path_str}")
 
     if results.get("normalized") and results["normalized"] != query:
@@ -92,9 +91,9 @@ def run_repl(model_id: str = "default", use_llm: bool = True, llm_model: str = "
     if status["ollama"] == "ok":
         print(f"✅ Ollama connected  (model: {llm_model})")
     else:
-        print(f"⚠️  Ollama not available — LLM normalization will be SKIPPED")
+        print("⚠️  Ollama not available — LLM normalization will be SKIPPED")
         print(f"   Reason: {status.get('reason', 'unknown')}")
-        print(f"   Start Ollama with: ollama serve")
+        print("   Start Ollama with: ollama serve")
         use_llm = False
 
     print(f"📦 Active model: {model_id}")
@@ -168,7 +167,7 @@ def run_repl(model_id: str = "default", use_llm: bool = True, llm_model: str = "
             print(f"   Vocab size   : {stats['vocab_size']}")
             print(f"   Edge count   : {stats['edge_count']}")
             if stats["top_causes"]:
-                print(f"   Top tokens   :")
+                print("   Top tokens   :")
                 for tok, freq in stats["top_causes"][:8]:
                     print(f"     {tok:<35} freq={freq}")
             continue

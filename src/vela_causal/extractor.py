@@ -1,119 +1,121 @@
-"""
-extractor.py
-============
-Extracts EXPLICIT causal pairs from text.
-Uses only syntactic causal markers — never co-occurrence.
-This is the core of the de-biasing: relationships must be stated,
-not inferred from word proximity.
+"""Extract explicitly stated causal claims from text.
+
+The extractor is rule-based and only reacts to causal wording ("causes",
+"because of", "is caused by"). It reports what a sentence *claims*. It does not
+establish that the claim is true.
 """
 
 import re
-from typing import List, Tuple
+from dataclasses import dataclass
+from typing import List, Optional, Pattern, Tuple
+
 from .tokenizer import tokenize_with_polarity
 
-# ------------------------------------------------------------------
-# CAUSAL CONNECTORS (order matters — check longer ones first)
-# ------------------------------------------------------------------
+Pair = Tuple[str, int, str, int]
 
-CAUSAL_PATTERNS = [
-    # 3-word patterns first (most specific)
-    r"(?P<cause>.+?)\s+results?\s+in\s+(?P<effect>.+)",
-    r"(?P<cause>.+?)\s+leads?\s+to\s+(?P<effect>.+)",
-    r"(?P<cause>.+?)\s+gives?\s+rise\s+to\s+(?P<effect>.+)",
-    r"(?P<cause>.+?)\s+brings?\s+about\s+(?P<effect>.+)",
-    r"(?P<cause>.+?)\s+is\s+followed\s+by\s+(?P<effect>.+)",
-    # 2-word / simple patterns
-    r"(?P<cause>.+?)\s+causes?\s+(?P<effect>.+)",
-    r"(?P<cause>.+?)\s+triggers?\s+(?P<effect>.+)",
-    r"(?P<cause>.+?)\s+produces?\s+(?P<effect>.+)",
-    r"(?P<cause>.+?)\s+creates?\s+(?P<effect>.+)",
-    r"(?P<cause>.+?)\s+drives?\s+(?P<effect>.+)",
-    # Arrow notation
-    r"(?P<cause>.+?)\s*->\s*(?P<effect>.+)",
-    r"(?P<cause>.+?)\s*→\s*(?P<effect>.+)",
+
+@dataclass(frozen=True)
+class Claim:
+    cause: str
+    cause_polarity: int
+    effect: str
+    effect_polarity: int
+    negated: bool   # "A does not cause B"
+    hedged: bool    # "A may cause B"
+    marker: str
+    sentence: str
+
+    def as_pair(self) -> Pair:
+        return (self.cause, self.cause_polarity, self.effect, self.effect_polarity)
+
+
+# (pattern, True when the effect is written before the cause).
+# Order matters: "is caused by" must be tried before "causes".
+_MARKERS: List[Tuple[Pattern, bool]] = [
+    (re.compile(pattern, re.IGNORECASE), effect_first)
+    for pattern, effect_first in [
+        (r"\b(?:caused|triggered|driven|produced|created|brought about)\s+by\b", True),
+        (r"\b(?:results?|resulted|resulting|stems?|stemmed|arises?|arose)\s+from\b", True),
+        (r"\b(?:because\s+of|due\s+to|owing\s+to|as\s+a\s+result\s+of|because)\b", True),
+        (r"\b(?:results?|resulted|resulting)\s+in\b", False),
+        (r"\b(?:leads?|led|leading)\s+to\b", False),
+        (r"\b(?:gives?|gave|giving)\s+rise\s+to\b", False),
+        (r"\b(?:brings?|brought|bringing)\s+about\b", False),
+        (r"\b(?:causes?|caused|causing)\b", False),
+        (r"\b(?:triggers?|triggered|triggering)\b", False),
+        (r"\b(?:produces?|produced|producing)\b", False),
+        (r"\b(?:creates?|created|creating)\b", False),
+        (r"\b(?:drives?|drove|driving)\b", False),
+        (r"->|→", False),
+    ]
 ]
 
-# Pre-compile for speed
-_COMPILED = [re.compile(p, re.IGNORECASE) for p in CAUSAL_PATTERNS]
+# These look for wording directly before the marker, so "no demand increase
+# causes X" is not mistaken for a denied claim.
+_NEGATION = re.compile(
+    r"\b(?:not|never|no\s+longer|cannot|\w+n['’]t|fails?\s+to|failed\s+to|without|rarely)"
+    r"(?:\s+(?:\w+ly|be|been|always|necessarily))*\s*$",
+    re.IGNORECASE,
+)
+_HEDGE = re.compile(
+    r"\b(?:may|might|could|can|possibly|probably|likely\s+to|suspected\s+to|thought\s+to|believed\s+to)"
+    r"(?:\s+(?:not|be|have|been|also))*\s*$",
+    re.IGNORECASE,
+)
+_SENTENCE_END = re.compile(r"(?<!\d)\.(?!\d)|[!?;\n]+")
+_NEW_CLAUSE = re.compile(r"\s*,?\s*\b(?:but|although|though|whereas|while|however)\b\s*", re.IGNORECASE)
+_QUESTION = re.compile(r"^\s*(?:does|do|did|is|are|was|were|can|could|will|would)\b", re.IGNORECASE)
 
 
-# ------------------------------------------------------------------
-# PAIR EXTRACTION
-# ------------------------------------------------------------------
-
-def extract_causal_pairs(text: str) -> List[Tuple[str, int, str, int]]:
-    """
-    Returns a list of (cause_token, cause_polarity, effect_token, effect_polarity).
-
-    A single sentence can produce multiple pairs if multiple structured
-    tokens exist on either side of the causal marker.
-
-    ONLY tokens matching entity_direction format are included.
-    Bare nouns are silently discarded.
-    """
-    text = text.strip()
-    pairs = []
-
-    for pattern in _COMPILED:
-        match = pattern.search(text)
-        if not match:
-            continue
-
-        cause_text  = match.group("cause").strip()
-        effect_text = match.group("effect").strip()
-
-        cause_tokens  = tokenize_with_polarity(cause_text)
-        effect_tokens = tokenize_with_polarity(effect_text)
-
-        if not cause_tokens or not effect_tokens:
-            break  # pattern matched but no structured tokens → try next
-
-        # Cross-product: each cause token → each effect token
-        for (c_tok, c_pol) in cause_tokens:
-            for (e_tok, e_pol) in effect_tokens:
-                if c_tok != e_tok:
-                    pairs.append((c_tok, c_pol, e_tok, e_pol))
-
-        break  # use first matching pattern only
-
-    return pairs
+def _find_marker(clause: str) -> Optional[Tuple["re.Match", bool]]:
+    for pattern, effect_first in _MARKERS:
+        match = pattern.search(clause)
+        if match:
+            return match, effect_first
+    return None
 
 
-def extract_from_texts(texts: List[str]) -> List[Tuple[str, int, str, int]]:
-    """Extract causal pairs from a list of sentences."""
-    all_pairs = []
-    for text in texts:
-        # Handle multi-sentence inputs (split on period or newline)
-        sentences = re.split(r"[.\n]+", text)
-        for sentence in sentences:
-            sentence = sentence.strip()
-            if len(sentence) > 5:
-                pairs = extract_causal_pairs(sentence)
-                all_pairs.extend(pairs)
-    return all_pairs
+def _claims_in_clause(clause: str) -> List[Claim]:
+    found = _find_marker(clause)
+    if not found or _QUESTION.match(clause):
+        return []
+    match, effect_first = found
+    before, after = clause[:match.start()], clause[match.end():]
 
+    # "Because of X, Y": nothing precedes the marker, so the comma splits the two
+    if effect_first and not before.strip():
+        cause_text, separator, effect_text = after.partition(",")
+        if not separator:
+            return []
+    elif effect_first:
+        cause_text, effect_text = after, before
+    else:
+        cause_text, effect_text = before, after
 
-# ------------------------------------------------------------------
-# CLI TEST
-# ------------------------------------------------------------------
-
-if __name__ == "__main__":
-    tests = [
-        "oil supply decrease causes price increase",
-        "company profit decrease leads to employment levels decrease",
-        "interest rate rise results in investment decrease",
-        "hospital load increase triggers staff stress increase",
-        "crop yield decrease → food price increase",
-        "the sky is blue",                           # no causal marker
-        "unemployment",                              # no structure at all
+    negated = bool(_NEGATION.search(before))
+    hedged = bool(_HEDGE.search(before))
+    return [
+        Claim(cause, c_pol, effect, e_pol, negated, hedged, match.group(0).lower(), clause.strip())
+        for cause, c_pol in tokenize_with_polarity(cause_text)
+        for effect, e_pol in tokenize_with_polarity(effect_text)
+        if cause != effect
     ]
-    print("=== Extractor Test ===\n")
-    for t in tests:
-        pairs = extract_causal_pairs(t)
-        print(f"  Input: {t}")
-        if pairs:
-            for c, cp, e, ep in pairs:
-                print(f"    {c}({'+' if cp > 0 else '-'}) → {e}({'+' if ep > 0 else '-'})")
-        else:
-            print(f"    (no causal pairs extracted)")
-        print()
+
+
+def extract_claims(text: str) -> List[Claim]:
+    """Return every causal claim in the text, including denied ones."""
+    claims: List[Claim] = []
+    for sentence in _SENTENCE_END.split(text):
+        for clause in _NEW_CLAUSE.split(sentence):
+            if clause.strip():
+                claims.extend(_claims_in_clause(clause))
+    return claims
+
+
+def extract_causal_pairs(text: str) -> List[Pair]:
+    """Return (cause, polarity, effect, polarity) for asserted claims only."""
+    return [claim.as_pair() for claim in extract_claims(text) if not claim.negated]
+
+
+def extract_from_texts(texts: List[str]) -> List[Pair]:
+    return [pair for text in texts for pair in extract_causal_pairs(text)]

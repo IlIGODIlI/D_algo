@@ -73,7 +73,20 @@ CANONICAL = {
     "shrinking": ("decrease", -1),
 }
 
+# Directions written before the noun: "higher prices", "falling demand"
+PREFIX_DIRECTIONS = {
+    "higher": ("increase", +1), "more": ("increase", +1), "greater": ("increase", +1),
+    "rising": ("increase", +1), "increasing": ("increase", +1), "increased": ("increase", +1),
+    "growing": ("increase", +1), "surging": ("increase", +1), "expanding": ("increase", +1),
+    "lower": ("decrease", -1), "less": ("decrease", -1), "fewer": ("decrease", -1),
+    "reduced": ("decrease", -1), "falling": ("decrease", -1), "decreasing": ("decrease", -1),
+    "decreased": ("decrease", -1), "declining": ("decrease", -1), "shrinking": ("decrease", -1),
+    "dropping": ("decrease", -1),
+}
+
 STOPWORDS = {
+    "not", "never", "no", "cannot", "longer", "always", "necessarily", "be", "could",
+    "than", "because", "very", "much", "significantly", "sharply", "slightly",
     "the", "a", "an", "is", "are", "was", "were", "be", "been",
     "being", "to", "of", "in", "on", "at", "by", "for", "with",
     "and", "or", "but", "if", "when", "then", "that", "this",
@@ -85,6 +98,8 @@ STOPWORDS = {
     "result", "results", "resulted", "resulting",
     "due",
 }
+
+_BOUNDARY = STOPWORDS | DIRECTION_WORDS | set(PREFIX_DIRECTIONS) | {","}
 
 # Max entity words before the direction word (e.g. "oil supply" = 2 words)
 MAX_ENTITY_WORDS = int(os.getenv("VELA_MAX_ENTITY_WORDS", "4"))
@@ -105,7 +120,8 @@ def extract_structured_tokens(text: str) -> List[Tuple[str, int]]:
         "unemployment"        → []   ← no direction → discarded
     """
     # Clean text: lower, strip symbols except underscores and hyphens
-    text = re.sub(r"[^a-zA-Z\s_\-]", " ", text.lower())
+    text = re.sub(r"\b\w+n['’]t\b", " not ", text.lower())  # doesn't -> not
+    text = re.sub(r"[^a-z\s_\-]", " , ", text)  # keep a boundary where punctuation was
     text = re.sub(r"[-_]+", " ", text)
     words = text.split()
 
@@ -118,9 +134,9 @@ def extract_structured_tokens(text: str) -> List[Tuple[str, int]]:
             # Collect entity words immediately preceding this direction word
             entity_words = []
             j = i - 1
-            while j >= 0 and (i - j) <= MAX_ENTITY_WORDS:
+            while j >= 0 and len(entity_words) < MAX_ENTITY_WORDS:
                 candidate = words[j]
-                if candidate in STOPWORDS or candidate in DIRECTION_WORDS:
+                if candidate in _BOUNDARY:
                     break
                 entity_words.insert(0, candidate)
                 j -= 1
@@ -129,6 +145,20 @@ def extract_structured_tokens(text: str) -> List[Tuple[str, int]]:
                 entity = "_".join(entity_words)
                 token  = f"{entity}_{dir_label}"
                 tokens.append((token, polarity))
+                i += 1
+                continue
+
+        if word in PREFIX_DIRECTIONS:
+            dir_label, polarity = PREFIX_DIRECTIONS[word]
+            entity_words = []
+            j = i + 1
+            while j < len(words) and len(entity_words) < MAX_ENTITY_WORDS and words[j] not in _BOUNDARY:
+                entity_words.append(words[j])
+                j += 1
+            if entity_words:
+                tokens.append((f"{'_'.join(entity_words)}_{dir_label}", polarity))
+                i = j
+                continue
 
         i += 1
 

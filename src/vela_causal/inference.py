@@ -1,25 +1,16 @@
-"""
-inference.py
-============
-Beam-search causal inference with:
-  - Log-space scoring (prevents underflow on long chains)
-  - Depth penalty (keeps results relevant to input)
-  - Direction consistency filtering (no illogical causal jumps)
-  - Polarity alignment scoring
-  - First-hop boost (direct neighbours rank higher)
-  - Path tracking for explainability
-  - explain_path() for frontend "why" panel
+"""Trace effects through a graph of causal claims.
+
+Scores rank results against each other. They are not probabilities: a score is
+the product of the claim strengths along the best path, reduced for each extra hop.
 """
 
-import math
-from typing import List, Dict
+from typing import Dict, List
 
-from .tokenizer import get_polarity, tokenize
 from .llm_normalizer import normalize_query
+from .tokenizer import get_polarity, tokenize
 
-# ------------------------------------------------------------------
-# BEAM SEARCH INFERENCE
-# ------------------------------------------------------------------
+HOP_DECAY = 0.8  # each hop after the first multiplies the score by this
+
 
 def infer(
     graph: Dict,
@@ -29,125 +20,50 @@ def infer(
     min_confidence: float = 0.05,
     top_n: int = 10,
 ) -> List[dict]:
+    """Beam search: at each depth, only the ``beam_width`` best nodes are expanded.
+
+    Returns dicts with token, confidence, polarity, path, depth and contradicted.
     """
-    Beam-search traversal of the directed causal graph.
+    inputs = list(dict.fromkeys(inputs))
+    best = {token: (1.0, [token]) for token in inputs}
+    frontier = [(1.0, [token]) for token in inputs]
 
-    Args:
-        graph:          Adjacency dict from engine.get_graph()
-        inputs:         List of structured tokens (entity_direction)
-        beam_width:     Max candidates kept at each step
-        max_depth:      Max hops from input nodes
-        min_confidence: Filter results below this threshold
-        top_n:          Max results returned
+    for depth in range(1, max_depth + 1):
+        reached: Dict[str, tuple] = {}
+        for score, path in frontier:
+            for effect, strength, _polarity in graph.get(path[-1], []):
+                if effect in path or strength <= 0:
+                    continue
+                new_score = score * strength * (HOP_DECAY if depth > 1 else 1.0)
+                known = max(best.get(effect, (0.0,))[0], reached.get(effect, (0.0,))[0])
+                if new_score > known:
+                    reached[effect] = (new_score, path + [effect])
+        if not reached:
+            break
+        best.update(reached)
+        frontier = sorted(reached.values(), key=lambda item: (-item[0], item[1]))[:beam_width]
 
-    Returns:
-        List of dicts: {token, confidence, polarity, path, depth}
-    """
-    # Track best score and path per node
-    best_score: Dict[str, float] = {}
-    best_path:  Dict[str, List[str]] = {}
-
-    # Queue: (node, log_score, direction, depth, path)
-    queue = []
-
-    for token in inputs:
-        pol = get_polarity(token)
-        direction = pol if pol != 0 else 1
-        score = 0.0
-        queue.append((token, score, direction, 0, [token]))
-        best_score[token] = score
-        best_path[token]  = [token]
-
-    input_set      = set(inputs)
-    input_polarity = sum(get_polarity(t) for t in inputs)
-
-    visited_edges = set()  # (node, neighbour) — prevent cycles
-
-    while queue:
-        # Beam: keep top beam_width by score
-        queue = sorted(queue, key=lambda x: -x[1])[:beam_width]
-        current, score, direction, depth, path = queue.pop(0)
-
-        if depth >= max_depth:
-            continue
-
-        for (neighbor, strength, edge_polarity) in graph.get(current, []):
-            edge_key = (current, neighbor)
-            if edge_key in visited_edges:
-                continue
-            visited_edges.add(edge_key)
-
-            if strength <= 0:
-                continue
-
-            # --- Direction consistency ---
-            new_direction   = direction * edge_polarity
-            neighbor_pol    = get_polarity(neighbor)
-            if neighbor_pol != 0 and new_direction != 0:
-                if neighbor_pol != new_direction:
-                    continue  # illogical jump — skip
-
-            # --- Log-space score with depth penalty ---
-            new_score = score + math.log(strength + 1e-9) - (0.25 * depth)
-
-            # --- First-hop boost ---
-            if depth == 0:
-                new_score += 0.6
-
-            # --- Global polarity alignment ---
-            if input_polarity != 0 and neighbor_pol != 0:
-                if input_polarity * neighbor_pol > 0:
-                    new_score += 0.2   # consistent direction
-                else:
-                    new_score -= 0.4   # opposing direction — penalize
-
-            new_path = path + [neighbor]
-
-            if new_score > best_score.get(neighbor, -float("inf")):
-                best_score[neighbor] = new_score
-                best_path[neighbor]  = new_path
-                queue.append((neighbor, new_score, new_direction, depth + 1, new_path))
-
-    # --- Softmax to get probabilities ---
-    results = finalize(
-        best_score, best_path, input_set, top_n, min_confidence
-    )
-    return results
-
-
-def finalize(
-    scores:    Dict[str, float],
-    paths:     Dict[str, List[str]],
-    input_set: set,
-    top_n:     int,
-    min_conf:  float,
-) -> List[dict]:
-    """Convert raw log-scores to softmax probabilities and rank."""
-    if not scores:
-        return []
-
-    max_score = max(scores.values())
-    exp_scores = {k: math.exp(v - max_score) for k, v in scores.items()}
-    total      = sum(exp_scores.values())
-
-    results = []
-    for token, raw_prob in exp_scores.items():
-        prob = raw_prob / total
-        if prob < min_conf:
-            continue
-        path  = paths.get(token, [token])
-        depth = len(path) - 1
-        results.append({
-            "token":      token,
-            "confidence": round(prob, 4),
-            "polarity":   get_polarity(token),
-            "path":       path,
-            "depth":      depth,
-            "is_input":   token in input_set,
-        })
-
-    results.sort(key=lambda x: -x["confidence"])
+    results = [
+        {
+            "token": token,
+            "confidence": round(score, 4),
+            "polarity": get_polarity(token),
+            "path": path,
+            "depth": len(path) - 1,
+            "is_input": token in inputs,
+            "contradicted": _opposite(token) in best,
+        }
+        for token, (score, path) in best.items()
+        if token not in inputs and score >= min_confidence
+    ]
+    results.sort(key=lambda r: (-r["confidence"], r["token"]))
     return results[:top_n]
+
+
+def _opposite(token: str) -> str:
+    if token.endswith("_increase"):
+        return token[: -len("_increase")] + "_decrease"
+    return token[: -len("_decrease")] + "_increase" if token.endswith("_decrease") else token + "?"
 
 
 # ------------------------------------------------------------------
@@ -191,7 +107,7 @@ def query(
             "query":      query_text,
             "tokens":     [],
             "predictions": [],
-            "warning":    "No structured tokens found. Query must reference entity + direction (e.g. 'price increase', 'supply decrease').",
+            "warning": "Nothing to look up. Name a thing and a direction, e.g. 'price increase'.",
         }
 
     # Step 3: Inference

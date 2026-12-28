@@ -16,8 +16,8 @@ Ollama endpoint (local): http://localhost:11434
 
 import json
 import os
-import urllib.request
 import urllib.error
+import urllib.request
 from typing import List, Optional
 
 # ------------------------------------------------------------------
@@ -115,7 +115,7 @@ def normalize_texts(texts: List[str], model: str = DEFAULT_MODEL) -> List[str]:
 
     Bias removal mechanism:
     - The system prompt forbids domain favouritism
-    - temperature=0 ensures no hallucinated relationships
+    - temperature=0 makes output repeatable (it does not prevent invented links)
     - "NO_CAUSAL_CONTENT" lines are discarded
     - Only explicit cause→effect lines pass through
     """
@@ -145,7 +145,9 @@ def normalize_texts(texts: List[str], model: str = DEFAULT_MODEL) -> List[str]:
             lines.append(line)
 
     if not lines:
-        print("[llm_normalizer] ℹ️  LLM found no causal content — using raw input")
+        if "NO_CAUSAL_CONTENT" in raw_output:
+            return []  # the model's explicit answer, so don't override it
+        print("[llm_normalizer] ℹ️  Unusable LLM output, using raw input")
         return texts
 
     print(f"[llm_normalizer] ✅ Normalized {len(texts)} inputs → {len(lines)} causal sentences")

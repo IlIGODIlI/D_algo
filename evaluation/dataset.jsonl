@@ -1,0 +1,36 @@
+{"group":"simple","text":"Oil supply decrease causes price increase.","claims":[["oil_supply_decrease","price_increase"]]}
+{"group":"simple","text":"Rainfall increase leads to flood risk increase.","claims":[["rainfall_increase","flood_risk_increase"]]}
+{"group":"simple","text":"Interest rate rise results in investment decrease.","claims":[["interest_rate_increase","investment_decrease"]]}
+{"group":"simple","text":"Hospital load increase triggers staff stress increase.","claims":[["hospital_load_increase","staff_stress_increase"]]}
+{"group":"simple","text":"Vaccination rate increase → infection rate decrease","claims":[["vaccination_rate_increase","infection_rate_decrease"]]}
+{"group":"simple","text":"Temperature increase causes ice cover decrease and sea level increase.","claims":[["temperature_increase","ice_cover_decrease"],["temperature_increase","sea_level_increase"]]}
+{"group":"negation","text":"Oil supply increase does not cause price increase.","claims":[]}
+{"group":"negation","text":"Sugar intake increase doesn't lead to hyperactivity increase.","claims":[]}
+{"group":"negation","text":"Screen time increase never caused eyesight decrease.","claims":[]}
+{"group":"negation","text":"Coffee intake increase is not caused by stress increase.","claims":[]}
+{"group":"negation","text":"Tax increase no longer leads to investment decrease.","claims":[]}
+{"group":"negation","text":"Advertising increase fails to produce sales increase.","claims":[]}
+{"group":"negation","text":"There is no evidence that sugar intake increase causes hyperactivity increase.","claims":[]}
+{"group":"negation","text":"It is a myth that cold exposure increase causes infection increase.","claims":[]}
+{"group":"reversed","text":"Price increase is caused by oil supply decrease.","claims":[["oil_supply_decrease","price_increase"]]}
+{"group":"reversed","text":"Demand decrease resulted from price increase.","claims":[["price_increase","demand_decrease"]]}
+{"group":"reversed","text":"Employment decrease is due to company profit decrease.","claims":[["company_profit_decrease","employment_decrease"]]}
+{"group":"reversed","text":"Because of rainfall increase, crop yield increased.","claims":[["rainfall_increase","crop_yield_increase"]]}
+{"group":"reversed","text":"Delivery delays increased because fuel supply dropped.","claims":[["fuel_supply_decrease","delivery_delays_increase"]]}
+{"group":"natural","text":"Higher interest rates cause lower investment.","claims":[["interest_rates_increase","investment_decrease"]]}
+{"group":"natural","text":"Falling demand led to lower prices.","claims":[["demand_decrease","prices_decrease"]]}
+{"group":"natural","text":"Rising sea temperatures may cause coral cover decrease.","claims":[["sea_temperatures_increase","coral_cover_decrease"]]}
+{"group":"natural","text":"More exercise leads to lower blood pressure.","claims":[["exercise_increase","blood_pressure_decrease"]]}
+{"group":"natural","text":"Smoking causes cancer.","claims":[["smoking","cancer"]]}
+{"group":"natural","text":"When prices go up, demand falls.","claims":[["prices_increase","demand_decrease"]]}
+{"group":"natural","text":"Heavy rain increases flood risk.","claims":[["heavy_rain","flood_risk_increase"]]}
+{"group":"natural","text":"The drought pushed food prices higher.","claims":[["drought","food_prices_increase"]]}
+{"group":"natural","text":"Growth in traffic leads to a rise in pollution.","claims":[["traffic_increase","pollution_increase"]]}
+{"group":"natural","text":"Wage growth, which economists had predicted, caused inflation to increase.","claims":[["wage_increase","inflation_increase"]]}
+{"group":"natural","text":"Lower rainfall reduced crop yields.","claims":[["rainfall_decrease","crop_yields_decrease"]]}
+{"group":"no_claim","text":"Prices increased and demand decreased last year.","claims":[]}
+{"group":"no_claim","text":"Does price increase cause demand decrease?","claims":[]}
+{"group":"no_claim","text":"The sky is blue.","claims":[]}
+{"group":"no_claim","text":"Demand decreased after the price increase.","claims":[]}
+{"group":"no_claim","text":"Ice cream sales increase and drowning increase are correlated.","claims":[]}
+{"group":"no_claim","text":"If price increase caused demand decrease, we would have seen it.","claims":[]}
