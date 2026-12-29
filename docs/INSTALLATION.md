@@ -8,7 +8,7 @@ This guide covers all the ways to get Vela up and running.
 
 | Requirement | Version | Required |
 |---|---|---|
-| Python | 3.9+ | Yes |
+| Python | 3.10+ | Yes |
 | Ollama | Latest | Optional (for LLM normalization) |
 | pip | Latest | Yes |
 
